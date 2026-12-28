@@ -1,0 +1,71 @@
+# docker compose up --build            -> API + UI on http://localhost:8000
+# Set access tokens in .env first, or OPSAGENT_INSECURE_DEMO_MODE=true to try it without (see .env.example).
+# docker compose --profile observability up --build   (with OPSAGENT_TRACE_EXPORTER=otlp) -> adds Jaeger
+name: opsagent-erp
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: opsagent
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-opsagent}
+      POSTGRES_DB: opsagent
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsagent -d opsagent"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    # Holds short-lived locks only, so nothing is persisted.
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      OPSAGENT_DATABASE_URL: postgresql+psycopg://opsagent:${POSTGRES_PASSWORD:-opsagent}@postgres:5432/opsagent
+      OPSAGENT_REDIS_URL: redis://redis:6379/0
+      # The agent spawns the MCP server as a child process and talks to it over stdio.
+      OPSAGENT_TOOL_TRANSPORT: mcp
+      OPSAGENT_LLM_PROVIDER: ${OPSAGENT_LLM_PROVIDER:-simulated}
+      # With neither tokens nor demo mode, requests and decisions are refused.
+      OPSAGENT_REQUESTER_TOKENS: ${OPSAGENT_REQUESTER_TOKENS:-}
+      OPSAGENT_APPROVER_TOKENS: ${OPSAGENT_APPROVER_TOKENS:-}
+      OPSAGENT_INSECURE_DEMO_MODE: ${OPSAGENT_INSECURE_DEMO_MODE:-false}
+      OPSAGENT_TRACE_EXPORTER: ${OPSAGENT_TRACE_EXPORTER:-none}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-https://cloud.langfuse.com}
+    ports:
+      # Loopback only: there is no TLS here, and read endpoints are not authenticated.
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    profiles: ["observability"]
+    ports:
+      - "127.0.0.1:16686:16686"
+
+volumes:
+  postgres-data:

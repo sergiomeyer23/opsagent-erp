@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpsAgent ERP · Approvals</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: light-dark(#f6f7f8, #14171a); --panel: light-dark(#fff, #1d2125); --line: light-dark(#d9dde1, #343a40);
+    --text: light-dark(#1b1f23, #e6e8ea); --muted: light-dark(#5b646d, #9aa4ad); --accent: light-dark(#0b5cad, #6cb2f7);
+    --good: light-dark(#176b3a, #6fd198); --bad: light-dark(#a82424, #f39090); --warn: light-dark(#8a5a00, #e8b85c);
+    --old: light-dark(#fdecec, #3a2023); --new: light-dark(#e8f6ed, #1b3326);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
+  header { padding: 14px 24px; background: var(--panel); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+  h1 { font-size: 18px; margin: 0; } h2 { font-size: 16px; margin: 0 0 12px; } h3 { font-size: 15px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; padding: 20px 24px; max-width: 1500px; margin: auto; align-items: start; }
+  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 20px; }
+  .muted { color: var(--muted); } .small { font-size: 13px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 2px; }
+  input, textarea { width: 100%; font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+  button { font: inherit; font-weight: 600; padding: 7px 16px; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .primary { background: #0b5cad; border-color: #0b5cad; color: #fff; } .approve { background: #176b3a; border-color: #176b3a; color: #fff; }
+  .reject { color: var(--bad); border-color: var(--bad); }
+  .row { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; } .row > div { flex: 1 1 180px; }
+  .approval { border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+  .approval > * + * { margin-top: 10px; }
+  blockquote { margin: 0; padding: 8px 12px; background: var(--bg); border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+  th { color: var(--muted); font-weight: 600; }
+  .diff td { font-family: ui-monospace, monospace; font-size: 12.5px; white-space: pre-wrap; } .diff td:first-child { width: 24%; }
+  .diff .before { background: var(--old); width: 34%; } .diff .after { background: var(--new); }
+  .status { font-weight: 600; white-space: nowrap; }
+  .s-completed, .s-approved { color: var(--good); } .s-awaiting_approval, .s-pending, .s-needs_clarification, .s-compensated { color: var(--warn); }
+  .s-refused, .s-rejected, .s-failed, .s-blocked, .s-limit_exceeded, .s-compensation_failed, .s-expired { color: var(--bad); }
+  .outcome { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 3px solid var(--line); padding: 6px 10px; margin: 12px 0 0; background: var(--bg); }
+  .outcome:empty { display: none; }
+  .t-good { border-color: var(--good); } .t-warn { border-color: var(--warn); }
+  .t-bad { border-color: var(--bad); background: var(--old); } .error { color: var(--bad); font-weight: 600; }
+  .badge { border: 1px solid var(--bad); border-radius: 999px; color: var(--bad); font-size: 12px; font-weight: 600; padding: 1px 8px; margin-left: 8px; }
+  tr.selected td { background: var(--bg); } tr.selected td:first-child { box-shadow: inset 3px 0 var(--accent); }
+  tr.details td { background: var(--bg); } tr.details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; }
+  tr.details dt { color: var(--muted); } tr.details dd { margin: 0; font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #demo { background: var(--old); color: var(--bad); padding: 8px 24px; font-weight: 600; }
+  .note { border-left: 3px solid var(--warn); padding-left: 10px; } .note p { margin: 0; }
+  .nowrap { white-space: nowrap; }
+  .link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 400; text-decoration: underline; text-align: left; }
+</style>
+</head>
+<body>
+<header>
+  <h1>OpsAgent ERP</h1>
+  <span class="muted small">Synthetic data. The agent proposes; a person decides.</span>
+  <span class="muted small" id="mode"></span>
+</header>
+<div id="demo" role="alert" hidden>Insecure demo mode: names are not verified, so anyone can approve anything. Never use it with real data.</div>
+<main>
+  <div>
+    <section>
+      <h2>New request</h2>
+      <form id="ask">
+        <label for="message">What should the agent do?</label>
+        <textarea id="message" rows="2" required maxlength="4000">Restock SKU-100 and open a ticket "Confirm SKU-100 delivery slot" with high priority</textarea>
+        <div class="row" style="margin-top:10px">
+          <div><label for="requester" id="requester-label">Requester token</label><input id="requester" type="password" autocomplete="off" required minlength="2"></div>
+          <button class="primary" id="send">Send request</button>
+        </div>
+      </form>
+      <p id="notice" class="outcome" role="status"></p>
+    </section>
+    <section>
+      <h2>Pending approvals</h2>
+      <div class="row" style="margin-bottom:14px">
+        <div><label for="approver" id="approver-label">Approver token (you cannot decide your own requests)</label><input id="approver" type="password" autocomplete="off" minlength="2"></div>
+      </div>
+      <p id="decided" class="outcome" role="status" style="margin-bottom:14px"></p>
+      <div id="pending"></div>
+    </section>
+  </div>
+  <div>
+    <section>
+      <h2>Recent runs</h2>
+      <div class="scroll"><table><thead><tr><th>Request</th><th>By</th><th>Status</th></tr></thead><tbody id="runs"></tbody></table></div>
+      <p id="selected" class="outcome small" role="status"></p>
+    </section>
+    <section>
+      <h2>Audit trail</h2>
+      <p class="small"><span id="chain"></span> <span id="filter"></span> <button class="link small" id="clear" hidden>Show all events</button></p>
+      <div class="scroll"><table><thead><tr><th>#</th><th>Event</th><th>Actor</th><th>Subject</th></tr></thead><tbody id="audit"></tbody></table></div>
+    </section>
+  </div>
+</main>
+<script>
+// All dynamic content goes through textContent: requests and ERP text are untrusted.
+const $ = id => document.getElementById(id);
+let selectedRun = null, demo = false, configured = false, lastRefresh = 0, rendered = 0;
+
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter(c => c != null));
+  return node;
+}
+async function api(path, options) {
+  const response = await fetch(path, options);
+  const body = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const detail = Array.isArray(body.detail) ? body.detail.map(d => d.msg).join("; ") : body.detail;
+    throw Object.assign(new Error(detail || `Request failed (${response.status})`), {status: response.status});
+  }
+  return body;
+}
+// Token mode: the server derives the name from the token. Demo mode: the name is simply stated.
+const post = (path, body, field, identity) => api(path, {
+  method: "POST",
+  headers: {"Content-Type": "application/json", ...(demo ? {} : {Authorization: `Bearer ${identity}`})},
+  body: JSON.stringify(demo ? {...body, [field]: identity} : body)});
+const words = s => s.replaceAll("_", " ");
+const status = s => el("span", {className: `status s-${s}`, textContent: words(s)});
+const when = (iso, extra = {}) => new Date(iso).toLocaleString(undefined, {year: "numeric", month: "short", day: "numeric",
+  hour: "2-digit", minute: "2-digit", timeZoneName: "short", ...extra});
+
+// Outcomes are told apart by words as well as by colour.
+const GOOD = ["completed"], WARN = ["running", "awaiting_approval", "compensating", "needs_clarification", "out_of_scope"];
+const tone = s => GOOD.includes(s) ? "good" : WARN.includes(s) ? "warn" : "bad";
+function outcome(node, run) {
+  const text = run.status === "awaiting_approval" ? "Review the changes under Pending approvals." : run.result.answer;
+  node.className = `outcome t-${tone(run.status)}${node.id === "selected" ? " small" : ""}`;
+  node.replaceChildren(status(run.status), text ? `: ${text}` : "");
+}
+function failure(node, message) {
+  node.className = "outcome t-bad error";
+  node.textContent = message;
+}
+// Bring a container's children in line without touching the ones that stay: focus, selection, open details
+// and half-typed comments survive polling.
+function arrange(parent, nodes) {
+  for (const child of [...parent.childNodes]) if (!nodes.includes(child)) child.remove();
+  nodes.forEach((node, i) => { if (parent.childNodes[i] !== node) parent.insertBefore(node, parent.childNodes[i] || null); });
+}
+
+const isEmpty = value => value === undefined || value === null || value === "" || (Array.isArray(value) && !value.length);
+const ENTITIES = {purchase_orders: "purchase order", payment_schedules: "payment schedule", tickets: "ticket", titles: "title"};
+function show(field, value) {
+  if (isEmpty(value)) return "—";
+  if (field.endsWith("_cents")) return `$${(value / 100).toLocaleString("en-US", {minimumFractionDigits: 2})}`;
+  if (Array.isArray(value)) return value.map(v =>
+    typeof v === "object" ? Object.entries(v).map(([k, x]) => `${words(k.replace("_cents", ""))}: ${show(k, x)}`).join(", ") : v).join("\n");
+  return String(value);
+}
+function diff(change) {
+  const created = change.operation === "create";
+  const body = el("tbody");
+  for (const field of change.changed_fields) {
+    if (created && isEmpty(change.after[field])) continue;
+    body.append(el("tr", {}, el("td", {textContent: words(field.replace("_cents", ""))}),
+      el("td", {className: "before", textContent: created ? "—" : show(field, change.before[field])}),
+      el("td", {className: "after", textContent: show(field, change.after[field])})));
+  }
+  return el("div", {className: "scroll"},
+    el("p", {className: "small", style: "margin:0 0 4px", textContent:
+      `${created ? "Creates" : "Updates"} ${ENTITIES[change.entity_type] || words(change.entity_type)} ${change.entity_id}${created ? " (number is provisional)" : ""}`}),
+    el("table", {className: "diff"},
+      el("thead", {}, el("tr", {}, ...["Field", "Before", "After"].map(t => el("th", {textContent: t})))), body));
+}
+// One card per proposal. It keeps its own state, so polling never discards a comment, an error or a pending decision.
+const cards = new Map();
+function makeCard(approval) {
+  const comment = el("input", {id: `c-${approval.id}`, placeholder: "Optional", maxLength: 1000});
+  const card = {approval, comment, working: null, closed: false,
+    badge: el("span", {className: "badge", textContent: "Expired", hidden: true}),
+    error: el("p", {className: "outcome", role: "alert"}),
+    dismiss: el("button", {textContent: "Dismiss", hidden: true, onclick: () => { cards.delete(approval.id); refresh(); }})};
+  card.buttons = [["approve", "Approve"], ["reject", "Reject"]].map(([decision, label]) =>
+    ({decision, label, node: el("button", {className: decision, textContent: label, onclick: () => decide(card, decision)})}));
+  card.node = el("article", {className: "approval"},
+    el("h3", {}, approval.actions.map(a => words(a.tool)).join(" + "), card.badge),
+    el("p", {className: "small muted", textContent:
+      `${approval.id} · requested by ${approval.requested_by} · expires ${when(approval.expires_at)}`}),
+    el("p", {className: "small muted"}, `Run ${approval.run_id} · proposal digest `,
+      el("code", {textContent: `${approval.proposal_digest.slice(0, 12)}…`, title: approval.proposal_digest})),
+    el("blockquote", {textContent: approval.message}),
+    ...approval.actions.flatMap(a => a.changes.map(diff)),
+    consequences(approval.actions),
+    el("div", {className: "row"},
+      el("div", {}, el("label", {htmlFor: comment.id, textContent: "Comment"}), comment),
+      ...card.buttons.map(b => b.node), card.dismiss),
+    card.error);
+  updateCard(card);
+  return card;
+}
+function updateCard(card) {
+  // The server has the last word on expiry; this only avoids offering what it would refuse.
+  const expired = Date.now() >= new Date(card.approval.expires_at).getTime();
+  card.badge.hidden = !expired;
+  card.node.setAttribute("aria-busy", String(!!card.working));
+  card.comment.disabled = card.closed;
+  card.dismiss.hidden = !card.closed;
+  for (const {decision, label, node} of card.buttons) {
+    node.textContent = card.working === decision ? "Working…" : label;
+    node.disabled = !!card.working || card.closed || (expired && decision === "approve");
+  }
+}
+function renderPending(pending) {
+  const open = new Map(pending.map(p => [p.id, p]));
+  for (const [id, card] of cards) {
+    if (open.has(id) || card.working) continue;
+    // Decided elsewhere, or decided here without a clear answer: an unread error must not vanish with its card.
+    if (card.error.textContent) { card.closed = true; updateCard(card); } else cards.delete(id);
+  }
+  for (const approval of pending) {
+    const old = cards.get(approval.id);
+    if (old && (old.working || old.approval.proposal_digest === approval.proposal_digest)) { updateCard(old); continue; }
+    const card = makeCard(approval);  // new, or changed since it was shown
+    if (old) { card.comment.value = old.comment.value; if (old.error.textContent) failure(card.error, old.error.textContent); }
+    cards.set(approval.id, card);
+  }
+  const closed = [...cards.values()].filter(c => !open.has(c.approval.id));
+  const nodes = [...closed, ...pending.map(p => cards.get(p.id))].map(c => c.node);
+  arrange($("pending"), nodes.length ? nodes : [nothing]);
+}
+const nothing = el("p", {className: "muted", textContent: "Nothing is waiting for approval."});
+// What approving allows beyond the diff itself.
+function consequences(actions) {
+  const list = undoable => actions.filter(a => a.compensable === undoable).map(a => words(a.tool)).join(", ");
+  const note = el("div", {className: "note small"});
+  if (list(true)) note.append(el("p", {textContent:
+    `If this run fails or cannot be verified, approving also lets the agent cancel what it created itself (${list(true)}). It may cancel nothing else.`}));
+  if (list(false)) note.append(el("p", {textContent:
+    `Cannot be undone automatically: ${list(false)}. If something fails after it, a person has to follow up.`}));
+  return note;
+}
+async function decide(card, decision) {
+  if (card.working) return;
+  const approver = $("approver").value.trim(), {approval} = card;
+  if (!approver) {
+    failure(card.error, demo ? "Enter the approver's name first." : "Enter your approver token first.");
+    $("approver").focus();
+    return;
+  }
+  card.working = decision;
+  card.error.textContent = "";
+  updateCard(card);
+  try {
+    // The digest ties the decision to the card on screen: the server refuses it if the proposal changed.
+    outcome($("decided"), await post(`/api/approvals/${approval.id}/decision`,
+      {decision, comment: card.comment.value, proposal_digest: approval.proposal_digest}, "approver", approver));
+    cards.delete(approval.id);
+  } catch (error) {
+    failure(card.error, error.status >= 400 && error.status < 500 ? `Not recorded: ${error.message}`
+      : `No confirmation from the server (${error.message}). Check the run's status before deciding again.`);
+  }
+  card.working = null;
+  updateCard(card);
+  refresh();
+}
+
+const runRows = new Map(), eventRows = new Map();
+function renderRuns(runs) {
+  for (const run of runs) {
+    let row = runRows.get(run.id);
+    if (!row) {
+      row = {cell: el("td"), button: el("button", {className: "link small", textContent: run.message, title: "Show this run's audit events",
+        onclick: () => { selectedRun = row.run; renderSelection(); refresh(); }})};
+      row.node = el("tr", {}, el("td", {}, row.button), el("td", {className: "nowrap", textContent: run.requested_by}), row.cell);
+      runRows.set(run.id, row);
+    }
+    if (row.run?.status !== run.status) row.cell.replaceChildren(status(run.status));
+    row.run = run;
+    if (selectedRun?.id === run.id) selectedRun = run;
+  }
+  arrange($("runs"), runs.map(run => runRows.get(run.id).node));
+  renderSelection();
+}
+let shownSelection = "";
+function renderSelection() {
+  for (const [id, row] of runRows) {
+    row.node.classList.toggle("selected", id === selectedRun?.id);
+    row.button.setAttribute("aria-pressed", String(id === selectedRun?.id));
+  }
+  const key = selectedRun ? `${selectedRun.id} ${selectedRun.updated_at}` : "";
+  if (key === shownSelection) return;
+  shownSelection = key;
+  $("clear").hidden = !selectedRun;
+  $("filter").textContent = selectedRun ? `Showing only ${selectedRun.id}.` : "";
+  if (selectedRun) outcome($("selected"), selectedRun); else $("selected").textContent = "";
+}
+function eventRow(e) {  // events never change, so neither does their row
+  const facts = {time: `${when(e.ts, {second: "2-digit"})} (${e.ts})`, run: e.run_id, approval: e.approval_id, entity: e.entity_id,
+    "idempotency key": e.idempotency_key, hash: e.hash, payload: JSON.stringify(e.payload, null, 2)};
+  const details = el("tr", {id: `event-${e.seq}`, className: "details", hidden: true}, el("td", {colSpan: 4}, el("dl", {},
+    ...Object.entries(facts).filter(([, v]) => v).flatMap(([k, v]) => [el("dt", {textContent: k}), el("dd", {textContent: v})]))));
+  const toggle = el("button", {className: "link small", textContent: e.event_type, title: "Show time, hash and payload", onclick: () => {
+    details.hidden = !details.hidden;
+    toggle.setAttribute("aria-expanded", String(!details.hidden));
+  }});
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", details.id);
+  return [el("tr", {}, el("td", {textContent: e.seq}), el("td", {}, toggle), el("td", {textContent: e.actor}),
+    el("td", {textContent: e.entity_id || e.payload.status || e.payload.code || e.approval_id || e.run_id || ""})), details];
+}
+function renderAudit(events) {
+  for (const e of events) if (!eventRows.has(e.hash)) eventRows.set(e.hash, eventRow(e));
+  arrange($("audit"), events.flatMap(e => eventRows.get(e.hash)));
+}
+async function refresh() {
+  const turn = ++lastRefresh, filter = selectedRun?.id;
+  if (!configured) loadConfig();
+  try {
+    const query = filter ? `?run_id=${encodeURIComponent(filter)}` : "?limit=40";
+    const [pending, runs, events, chain] = await Promise.all([
+      api("/api/approvals?status=pending"), api("/api/runs?limit=15"), api(`/api/audit${query}`), api("/api/audit/verify")]);
+    if (turn < rendered) return;  // a newer answer is already on screen
+    rendered = turn;
+    renderPending(pending);
+    renderRuns(runs);
+    if (filter === selectedRun?.id) renderAudit(events);
+    $("chain").textContent = chain.ok ? `Hash chain intact (${chain.events} events).` : `Hash chain BROKEN at event ${chain.broken_at_seq}.`;
+    $("chain").className = chain.ok ? "s-approved" : "s-rejected";
+  } catch (error) { $("chain").textContent = `Cannot reach the server: ${error.message}`; $("chain").className = "s-rejected"; }
+}
+// One key per intended request. It survives lost responses and reloads, so a retry finds the original run
+// instead of starting a second one; it is dropped once the server has given a definite answer.
+function requestKey(message) {
+  const saved = JSON.parse(sessionStorage.getItem("unconfirmed") || "null");
+  if (saved?.message === message) return saved.key;
+  const key = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  sessionStorage.setItem("unconfirmed", JSON.stringify({message, key}));
+  return key;
+}
+const confirmed = () => sessionStorage.removeItem("unconfirmed");
+// Who sent the unconfirmed request. Kept in memory only, because it may be a token.
+let sentBy = null;
+$("ask").addEventListener("submit", async event => {
+  event.preventDefault();
+  $("send").disabled = true;
+  $("send").textContent = "Working…";
+  $("ask").setAttribute("aria-busy", "true");
+  const message = $("message").value, requester = $("requester").value;
+  if (sentBy !== null && sentBy !== requester) confirmed();  // someone else's request is a new request
+  try {
+    const run = await post("/api/runs", {message, request_key: requestKey(message)}, "requested_by", requester);
+    confirmed();
+    outcome($("notice"), run);
+  } catch (error) {
+    // A refused token says nothing about an earlier attempt whose answer was lost, so its key is kept.
+    if (error.status !== 401) sentBy = requester;
+    if (error.status >= 400 && error.status < 500) { if (error.status !== 401) confirmed(); failure($("notice"), error.message); }
+    else failure($("notice"), `No confirmation from the server (${error.message}). Send the same request again: it will not be duplicated.`);
+  }
+  $("send").disabled = false;
+  $("send").textContent = "Send request";
+  $("ask").setAttribute("aria-busy", "false");
+  refresh();
+});
+$("clear").addEventListener("click", () => { selectedRun = null; renderSelection(); refresh(); });
+let loadingConfig = false;
+async function loadConfig() {  // retried by refresh() until it works
+  if (loadingConfig) return;
+  loadingConfig = true;
+  try {
+    const c = await api("/api/config");
+    configured = true;
+    $("mode").className = "muted small";
+    $("mode").textContent = `LLM: ${c.llm_provider} · tools: ${c.tool_transport}`;
+    demo = c.auth === "demo";
+    $("demo").hidden = !demo;
+    if (demo) for (const [id, label, name] of [["requester", "Requested by", "alex.ops"],
+        ["approver", "Approver (must differ from the requester)", "morgan.lead"]]) {
+      $(`${id}-label`).textContent = label;
+      Object.assign($(id), {type: "text", value: name});
+    }
+  } catch (error) {
+    $("mode").className = "small s-failed";
+    $("mode").textContent = `Could not load the settings (${error.message}). Trying again…`;
+  }
+  loadingConfig = false;
+}
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
